@@ -23,7 +23,7 @@ def _normalize_datetime_string(value: str) -> str:
     return normalized
 
 
-def parse_datetime(value: str) -> datetime | None:
+def parse_datetime(value: object) -> datetime | None:
     if not isinstance(value, str):
         return None
 

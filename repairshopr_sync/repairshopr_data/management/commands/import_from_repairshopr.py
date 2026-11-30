@@ -28,7 +28,7 @@ from repairshopr_api.base.model import BaseModel
 from repairshopr_api.client import Client
 from repairshopr_api.config import settings
 from repairshopr_api.models.ticket import Ticket as ApiTicket
-from repairshopr_api.type_defs import JsonValue, QueryParams
+from repairshopr_api.type_defs import JsonObject, JsonValue, QueryParams, QueryParamValue, is_json_object
 from repairshopr_api.utils import coerce_datetime, parse_datetime
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,13 @@ class ModelSyncPlan(NamedTuple):
     django_model: type[models.Model]
     api_model: type[BaseModel]
     num_last_pages: int | None
-    params: QueryParams | None
+    params: Mapping[str, QueryParamValue] | None
+
+
+def _json_objects(value: JsonValue) -> list[JsonObject]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if is_json_object(item)]
 
 
 def _instance_values(api_instance: object) -> Mapping[str, object] | None:
@@ -164,7 +170,7 @@ def create_or_update_django_instance(
 
     model_fields = django_model._meta.fields
     lookup_identifier = _normalize_identifier(_instance_get_field(api_instance, "id"))
-    field_data: dict[str, FieldValue] = {}
+    field_data: dict[str, object] = {}
     # noinspection PyProtectedMember
     for field in model_fields:
         if field.auto_created or isinstance(field, models.AutoField):
@@ -184,6 +190,7 @@ def create_or_update_django_instance(
             if isinstance(field, models.ForeignKey):
                 related_django_model = field.related_model
                 if not isinstance(related_django_model, type) or not _is_django_model_like(related_django_model):
+                    # noinspection PyStringConversionWithoutDunderMethod typeReprNamesTheModel
                     raise TypeError(f"Expected Django model type for foreign key, got {related_django_model!r}")
 
                 related_api_instance = _instance_get_field(api_instance, field.name)
@@ -304,7 +311,7 @@ class Command(BaseCommand):
         page: int,
         processed_rows: int,
         _processed_on_page: int,
-        _meta_data: Mapping[str, object] | None,
+        _meta_data: JsonObject | None,
     ) -> None:
         if model_name == "ticket_comments":
             self._maybe_write_sync_heartbeat()
@@ -383,9 +390,9 @@ class Command(BaseCommand):
         django_model: type[models.Model],
         api_model: type[BaseModel],
         num_last_pages: int | None = None,
-        params: QueryParams | None = None,
+        params: Mapping[str, QueryParamValue] | None = None,
     ) -> None:
-        last_updated_at = None if self._cycle_mode == "full" else settings.django.last_updated_at
+        last_updated_at: datetime | None = None if self._cycle_mode == "full" else settings.django.last_updated_at
         if last_updated_at and last_updated_at.tzinfo is None:
             last_updated_at = make_aware(last_updated_at)
         if not last_updated_at or last_updated_at < BASELINE_UPDATED_AT:
@@ -445,11 +452,7 @@ class Command(BaseCommand):
                         continue
                 set_method(sub_django_instances)
 
-            logger.info(
-                self.style.SUCCESS(
-                    f"Successfully imported {parent_model_name.rsplit('.', 1)[0]} {_instance_get_field(api_instance, 'id')}"
-                )
-            )
+            logger.info(self.style.SUCCESS(f"Successfully imported {parent_model_name.rsplit('.', 1)[0]} {api_instance.id}"))
 
         self.client.clear_cache()
         self._maybe_write_sync_heartbeat(force=True)
@@ -771,7 +774,7 @@ class Command(BaseCommand):
             logger.warning("Failed to fetch ticket settings: %s", exc)
             return
 
-        ticket_types = payload.get("ticket_types", [])
+        ticket_types = _json_objects(payload.get("ticket_types"))
         for item in ticket_types:
             TicketType.objects.update_or_create(
                 id=item.get("id"),
@@ -780,7 +783,7 @@ class Command(BaseCommand):
             self._status_records_processed += 1
             self._maybe_write_sync_heartbeat()
 
-        ticket_fields = payload.get("ticket_type_fields", [])
+        ticket_fields = _json_objects(payload.get("ticket_type_fields"))
         for item in ticket_fields:
             TicketTypeField.objects.update_or_create(
                 id=item.get("id"),
@@ -795,7 +798,7 @@ class Command(BaseCommand):
             self._status_records_processed += 1
             self._maybe_write_sync_heartbeat()
 
-        ticket_answers = payload.get("ticket_type_field_answers", [])
+        ticket_answers = _json_objects(payload.get("ticket_type_field_answers"))
         for item in ticket_answers:
             TicketTypeFieldAnswer.objects.update_or_create(
                 id=item.get("id"),

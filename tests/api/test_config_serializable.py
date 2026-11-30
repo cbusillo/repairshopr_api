@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from secrets import compare_digest
 
 import pytest
 
@@ -35,5 +36,5 @@ def test_app_settings_persists_nested_section_values(tmp_path: Path, monkeypatch
     reloaded = AppSettings()
     assert reloaded.debug is True
     assert reloaded.django.last_updated_at == "2026-10-01T12:00:00"
-    assert reloaded.repairshopr.token == "token-value"
+    assert compare_digest(reloaded.repairshopr.token, "token-value")
     assert reloaded.repairshopr.url_store_name == "store-name"

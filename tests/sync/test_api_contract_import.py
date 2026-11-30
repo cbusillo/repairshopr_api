@@ -11,7 +11,7 @@ from repairshopr_data.management.commands import import_from_repairshopr
 from repairshopr_data.models import Estimate, SyncStatus, Ticket, TicketComment
 
 from repairshopr_api.base.model import BaseModel
-from repairshopr_api.config import settings
+from repairshopr_api.config import AppSettings, settings
 from repairshopr_api.type_defs import JsonObject
 
 
@@ -21,13 +21,24 @@ def command(monkeypatch: pytest.MonkeyPatch) -> import_from_repairshopr.Command:
     monkeypatch.setenv("REPAIRSHOPR_URL_STORE_NAME", "example-store")
     monkeypatch.setenv("REPAIRSHOPR_TOKEN", "test-token")
     monkeypatch.setattr(BaseModel, "rs_client", BaseModel.rs_client)
+    # noinspection PyUnresolvedReferences pycharmMonkeypatchMissesImportedInstance
     monkeypatch.setattr(
         settings.django,
         "last_updated_at",
         datetime(2026, 9, 1, tzinfo=UTC),
     )
-    monkeypatch.setattr(settings, "save", lambda: None)
+    monkeypatch.setattr(AppSettings, "save", lambda _self: None)
     return import_from_repairshopr.Command()
+
+
+def comment_row(row_id: int, body: str) -> JsonObject:
+    return {"id": row_id, "body": body}
+
+
+def comment_id(row: JsonObject) -> int:
+    row_id = row["id"]
+    assert isinstance(row_id, int)
+    return row_id
 
 
 def response(payload: JsonObject) -> requests.Response:
@@ -80,7 +91,7 @@ def test_ticket_import_fetches_full_comment_history_before_replacing_relations(
     TicketComment.objects.create(id=202, ticket=ticket, body="Previously synced")
     requested_pages: list[int] = []
     observed_models: list[str | None] = []
-    comment_rows: list[JsonObject] = [{"id": 200 + page, "body": f"Comment {page}"} for page in range(1, 4)]
+    comment_rows = [comment_row(200 + page, f"Comment {page}") for page in range(1, 4)]
     checkpoint = settings.django.last_updated_at
     clock = datetime(2026, 9, 2, tzinfo=UTC)
 
@@ -125,7 +136,7 @@ def test_ticket_import_fetches_full_comment_history_before_replacing_relations(
             comment_rows.append({"id": 204, "body": "Added during pagination"})
         rows = sorted(
             comment_rows,
-            key=lambda row: row["id"],
+            key=comment_id,
             reverse=params.get("sort_direction") != "ASC",
         )
         return response(

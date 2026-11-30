@@ -17,7 +17,6 @@ class DayEnum(Enum):
 
 @dataclass
 class Comment(BaseModel):
-    id: int
     created_at: str | None = None
     updated_at: str | None = None
     ticket_id: int | None = None
@@ -30,6 +29,7 @@ class Comment(BaseModel):
 
 @dataclass
 class Properties(BaseModel):
+    # noinspection PyTypeChecker embeddedRecordHasNoSourceId
     id: int | None = None
     day: DayEnum | None = None
     case: str | None = None
@@ -54,7 +54,6 @@ class Properties(BaseModel):
 
 @dataclass
 class Ticket(BaseModel):
-    id: int
     number: int | None = None
     subject: str | None = None
     created_at: datetime | None = None

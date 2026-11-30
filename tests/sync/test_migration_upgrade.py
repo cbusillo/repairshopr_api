@@ -15,7 +15,7 @@ from repairshopr_data.models import Customer, SyncStatus
 
 
 def test_recorded_squash_history_upgrades_without_recreating_tables(
-    monkeypatch: pytest.MonkeyPatch, django_db_blocker: DjangoDbBlocker, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, django_db_blocker: DjangoDbBlocker | None, tmp_path: Path
 ) -> None:
     history = json.loads((Path(__file__).parents[1] / "fixtures" / "recorded_squashed_migration_history.json").read_text())
     database_settings = deepcopy(connection.settings_dict)
@@ -23,6 +23,7 @@ def test_recorded_squash_history_upgrades_without_recreating_tables(
     alias = "migration_upgrade"
     monkeypatch.setitem(connections.databases, alias, database_settings)
     isolated = connections[alias]
+    assert django_db_blocker is not None
     try:
         with django_db_blocker.unblock(), override_settings(MIGRATION_MODULES={}):
             executor = MigrationExecutor(isolated)

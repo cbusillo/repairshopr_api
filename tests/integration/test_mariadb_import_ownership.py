@@ -19,7 +19,8 @@ def abort_import() -> None:
     raise RuntimeError("interrupted")
 
 
-def test_database_overlap_and_recovery(monkeypatch: pytest.MonkeyPatch, django_db_blocker: DjangoDbBlocker) -> None:
+def test_database_overlap_and_recovery(monkeypatch: pytest.MonkeyPatch, django_db_blocker: DjangoDbBlocker | None) -> None:
+    assert django_db_blocker is not None
     with django_db_blocker.unblock():
         monkeypatch.setattr("repairshopr_data.management.commands.import_from_repairshopr.Client", MagicMock)
         owner = connection.copy(alias="import_owner")

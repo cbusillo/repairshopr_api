@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from repairshopr_api.client import Client
+from repairshopr_api.client import Client, ModelType
 from repairshopr_api.models.user import User
+from repairshopr_api.type_defs import JsonObject
 
 
 class StubClient(Client):
@@ -12,7 +13,7 @@ class StubClient(Client):
         self.updated_at = updated_at
         self.fetch_calls: list[int] = []
 
-    def fetch_from_api_by_id(self, _model: type[User], instance_id: int) -> dict:
+    def fetch_from_api_by_id(self, model: type[ModelType], instance_id: int) -> JsonObject:
         self.fetch_calls.append(instance_id)
         return {
             "email": "refreshed@example.com",

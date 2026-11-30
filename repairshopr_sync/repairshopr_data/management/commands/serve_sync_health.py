@@ -16,6 +16,7 @@ from repairshopr_data.sync_health import (
 class HealthHandler(BaseHTTPRequestHandler):
     stale_threshold_seconds = DEFAULT_STALE_THRESHOLD_SECONDS
 
+    # noinspection PyPep8Naming httpServerDispatchesByMethodName
     def do_GET(self) -> None:
         if self.path.split("?", 1)[0] not in {"/health", "/readyz"}:
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -29,6 +30,7 @@ class HealthHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # noinspection PyShadowingBuiltins overrideKeepsBaseParameterName
     def log_message(self, format: str, *args: Any) -> None:
         return
 
