@@ -31,6 +31,7 @@ jobs:
     permissions:
       contents: read
     uses: cbusillo/.github/.github/workflows/pypi-release.yml@b61684fe693aecea31089e7262b9cec51988c4f7
+    # noinspection UndefinedParamsPresent GitHubResolvesPinnedWorkflowInputs
     with:
       package-name: repairshopr-api
       check-workflow: build.yml
