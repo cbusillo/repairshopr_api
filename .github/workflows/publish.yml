@@ -1,41 +1,155 @@
 ---
 name: Publish to PyPI
 
+# PyPI's trusted publisher is bound to this file name and the `pypi` environment.
 "on":
-  push:
-    tags:
-      - "v*"
+  workflow_run:
+    workflows:
+      - Build
+    types:
+      - completed
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Minor or major version to publish, for example 0.5.0"
+        required: true
+        type: string
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pypi-preview-{0}', github.ref) || 'pypi-release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-and-publish:
+  decide:
+    name: Decide and build
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     env:
-      UV_PYTHON: "3.15"
-    steps:
-      - name: Check out the repo
-        uses: actions/checkout@v7
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      PREVIEW: ${{ github.event_name == 'pull_request' }}
+      UV_PYTHON: "3.14"
+    outputs:
+      action: ${{ steps.decision.outputs.action }}
+      version: ${{ steps.decision.outputs.version }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v7
         with:
-          python-version: ${{ env.UV_PYTHON }}
+          ref: ${{ env.RELEASE_SHA }}
+
+      - name: Require the tip of main
+        id: tip
+        run: |
+          set -euo pipefail
+          main_tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "${PREVIEW}" = "true" ] || [ "${main_tip}" = "${RELEASE_SHA}" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Superseded: main is now ${main_tip}; its run publishes." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Require a passing Build for this commit
+        if: steps.tip.outputs.current == 'true' && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?head_sha=${RELEASE_SHA}&status=success" --jq '.total_count')"
+          if [ "${passed}" = "0" ]; then
+            echo "Build has not passed for ${RELEASE_SHA}." >&2
+            exit 1
+          fi
 
       - name: Set up uv
+        if: steps.tip.outputs.current == 'true'
         uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Build the package as committed
+        if: steps.tip.outputs.current == 'true'
+        run: |
+          set -euo pipefail
+          ./scripts/check-lockfile.sh
+          uv build --wheel --out-dir committed
+
+      - name: Compare with PyPI
+        id: decision
+        if: steps.tip.outputs.current == 'true'
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          uv run --no-project --with packaging --with griffe python scripts/pypi_release_decision.py \
+            --package repairshopr-api \
+            --wheel committed/*.whl \
+            ${REQUESTED_VERSION:+--requested-version "${REQUESTED_VERSION}"} \
+            | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report the decision
+        if: steps.tip.outputs.current == 'true'
+        env:
+          ACTION: ${{ steps.decision.outputs.action }}
+          VERSION: ${{ steps.decision.outputs.version }}
+          REASON: ${{ steps.decision.outputs.reason }}
+        run: |
+          if [ "${ACTION}" = "none" ]; then
+            message="No PyPI release: ${REASON}."
+          elif [ "${PREVIEW}" = "true" ]; then
+            message="This merge would release ${VERSION}: ${REASON}."
+          else
+            message="Releasing ${VERSION}: ${REASON}."
+          fi
+          echo "::notice title=PyPI release::${message}"
+
+      - name: Build the release
+        if: steps.decision.outputs.action == 'publish' && env.PREVIEW != 'true'
+        env:
+          VERSION: ${{ steps.decision.outputs.version }}
+        run: |
+          set -euo pipefail
+          uv version "${VERSION}" --frozen
+          uv build --out-dir dist
+          ls "dist/repairshopr_api-${VERSION}-py3-none-any.whl" "dist/repairshopr_api-${VERSION}.tar.gz"
+          sha256sum dist/* >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the release
+        if: steps.decision.outputs.action == 'publish' && env.PREVIEW != 'true'
+        uses: actions/upload-artifact@v7
         with:
-          enable-cache: true
+          name: release-distributions
+          path: dist/
+          if-no-files-found: error
 
-      - name: Verify lockfile is in sync
-        run: ./scripts/check-lockfile.sh
+  publish:
+    name: Publish ${{ needs.decide.outputs.version }}
+    needs: decide
+    if: needs.decide.outputs.action == 'publish' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
 
-      - name: Build package
-        run: uv build
+    steps:
+      - name: Download the release
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-distributions
+          path: dist/
 
-      - name: Publish package
+      - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          user: __token__
-          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true

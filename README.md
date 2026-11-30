@@ -99,22 +99,21 @@ suppression requirements, and worktree-safe inspection routing.
 
 ## Release (PyPI)
 
-Releases are tag-driven. The GitHub Actions workflow publishes to PyPI only
-when a tag matching `v*` is pushed.
+After `Build` passes on `main`, the `Publish to PyPI` workflow builds the
+package and compares it with PyPI's latest release:
 
-For landing through the merge train and when to release, follow the
-[overall direction](https://github.com/cbusillo/direction/blob/HEAD/DIRECTION.md).
+- Nothing users install changed: no release.
+- A public API object was removed, changed incompatibly or added, a public
+  function gained a parameter, or the `Requires-Python` floor rose: the next
+  minor version while on 0.x (breaking changes become major from 1.0).
+- Anything else that users install changed: the next patch version.
 
-1. Create a focused release branch from `main`.
-2. Bump the version in `pyproject.toml`.
-3. Refresh lockfile: `uv lock`.
-4. Confirm lockfile is clean: `./scripts/check-lockfile.sh`.
-5. Open a PR and land the release branch following the direction linked above.
-6. Create a tag `vX.Y.Z` at the merged commit and push the tag only. Agents
-   push it with the shared GitHub skill's
-   [push helper](https://github.com/cbusillo/codex-skills/blob/main/skills/github/references/cli-reference.md#primary-app-and-contributor-identity).
+The workflow sets the version at publish time, so the `version` in
+`pyproject.toml` can trail PyPI; nobody bumps it in a pull request. Each pull
+request shows the release its merge would make as a `PyPI release` notice.
 
-Pushing to `main` without a tag does not publish to PyPI.
+A behavior change with no API change is the one case the comparison cannot
+see. For it, run `Publish to PyPI` from `main` with the version to release.
 
 ## Sync images and promotion
 
