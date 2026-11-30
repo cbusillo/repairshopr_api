@@ -13,12 +13,18 @@ from email.parser import Parser
 from enum import StrEnum
 from pathlib import Path
 
+# noinspection PyPackageRequirements
 import griffe
+
+# noinspection PyPackageRequirements
 from packaging.specifiers import SpecifierSet
+
+# noinspection PyPackageRequirements
 from packaging.version import Version
 
 PYPI_TIMEOUT_SECONDS = 30
 DIST_INFO_SUFFIX = ".dist-info/"
+ApiObject = griffe.Object | griffe.Alias
 PUBLIC_DUNDER_MEMBERS = {"__init__", "__call__"}
 PYTHON_3_MINOR_PROBES = [Version(f"3.{minor}") for minor in range(100)]
 
@@ -149,13 +155,13 @@ def _extract(wheel: bytes, destination: Path) -> set[str]:
         return {name.split("/", 1)[0] for name in archive.namelist() if name.endswith("/__init__.py") and name.count("/") == 1}
 
 
-def _load_package(package: str, search_path: Path) -> griffe.Object | None:
+def _load_package(package: str, search_path: Path) -> ApiObject | None:
     if not (search_path / package / "__init__.py").exists():
         return None
     return griffe.load(package, search_paths=[search_path], try_relative_path=False)
 
 
-def _added_public_api(published: griffe.Object, local: griffe.Object) -> list[str]:
+def _added_public_api(published: ApiObject, local: ApiObject) -> list[str]:
     published_api = dict(_public_objects(published))
     added: list[str] = []
     for path, obj in _public_objects(local):
@@ -167,7 +173,7 @@ def _added_public_api(published: griffe.Object, local: griffe.Object) -> list[st
     return added
 
 
-def _public_objects(obj: griffe.Object) -> Iterator[tuple[str, griffe.Object]]:
+def _public_objects(obj: ApiObject) -> Iterator[tuple[str, ApiObject]]:
     for member in obj.members.values():
         if not (member.is_public or member.name in PUBLIC_DUNDER_MEMBERS):
             continue
@@ -176,8 +182,8 @@ def _public_objects(obj: griffe.Object) -> Iterator[tuple[str, griffe.Object]]:
             yield from _public_objects(member)
 
 
-def _has_new_parameters(published: griffe.Object, local: griffe.Object) -> bool:
-    if published.is_alias or local.is_alias or not (published.is_function and local.is_function):
+def _has_new_parameters(published: ApiObject, local: ApiObject) -> bool:
+    if not (isinstance(published, griffe.Function) and isinstance(local, griffe.Function)):
         return False
     published_names = {parameter.name for parameter in published.parameters}
     return any(parameter.name not in published_names for parameter in local.parameters)

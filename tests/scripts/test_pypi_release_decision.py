@@ -4,6 +4,8 @@ import io
 import zipfile
 
 import pytest
+
+# noinspection PyPackageRequirements
 from packaging.version import Version
 
 from scripts import pypi_release_decision as release
