@@ -9,6 +9,7 @@ import urllib.request
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
+from email.message import Message
 from email.parser import Parser
 from enum import StrEnum
 from pathlib import Path
@@ -196,9 +197,17 @@ def _raises_python_floor(published_wheel: bytes, local_wheel: bytes) -> bool:
 
 
 def _requires_python(wheel: bytes) -> str:
+    return _wheel_metadata(wheel).get("Requires-Python") or ""
+
+
+def _declared_version(wheel: bytes) -> Version:
+    return Version(_wheel_metadata(wheel)["Version"])
+
+
+def _wheel_metadata(wheel: bytes) -> Message:
     with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
         metadata_name = next(name for name in archive.namelist() if name.endswith(f"{DIST_INFO_SUFFIX}METADATA"))
-        return Parser().parsestr(archive.read(metadata_name).decode()).get("Requires-Python") or ""
+        return Parser().parsestr(archive.read(metadata_name).decode())
 
 
 def next_version(every_version: list[Version], level: Level) -> Version:
@@ -225,7 +234,11 @@ def decide(
     if wheel_signature(local_wheel) == wheel_signature(published_wheel):
         return Decision("none", str(state.latest), f"installed contents match {state.latest}")
     level, reason = release_level(published_wheel, local_wheel)
-    return Decision("publish", str(next_version(state.every_version, level)), reason)
+    computed = next_version(state.every_version, level)
+    declared = _declared_version(local_wheel)
+    if declared > max(state.every_version) and declared > computed:
+        return Decision("publish", str(declared), f"declared in pyproject.toml; {reason}")
+    return Decision("publish", str(computed), reason)
 
 
 def _decide_requested(state: PypiState, requested: Version) -> Decision:

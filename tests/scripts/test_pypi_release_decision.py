@@ -129,3 +129,21 @@ def test_incomplete_latest_release_stops_instead_of_guessing() -> None:
 def test_requested_version_must_be_above_every_published_version() -> None:
     with pytest.raises(SystemExit):
         release.decide(pypi_state("0.4.6", "0.5.0"), build_wheel(), build_wheel(), "0.5.0")
+
+
+def test_declared_version_above_pypi_sets_a_deliberate_major() -> None:
+    local = build_wheel(version="1.0.0", module_source="VALUE = 1\n")
+
+    decision = decide_against_published(local)
+
+    assert (decision.version, decision.reason.startswith("declared in pyproject.toml")) == ("1.0.0", True)
+
+
+def test_declared_version_below_the_computed_level_is_ignored() -> None:
+    local = build_wheel(version="0.4.7", module_source="VALUE = 1\n")
+
+    assert decide_against_published(local).version == "0.5.0"
+
+
+def test_declared_version_does_not_release_identical_contents() -> None:
+    assert decide_against_published(build_wheel(version="1.0.0")).action == "none"
