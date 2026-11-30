@@ -109,11 +109,14 @@ package and compares it with PyPI's latest release:
 - Anything else that users install changed: the next patch version.
 
 The workflow sets the version at publish time, so the `version` in
-`pyproject.toml` can trail PyPI; nobody bumps it in a pull request. Each pull
-request shows the release its merge would make as a `PyPI release` notice.
+`pyproject.toml` can trail PyPI. Each pull request shows the release its merge
+would make as a `PyPI release` notice.
 
-A behavior change with no API change is the one case the comparison cannot
-see. For it, run `Publish to PyPI` from `main` with the version to release.
+To choose a higher level deliberately, such as a 1.0.0 or a behavior change
+with no API change, set `version` in `pyproject.toml` in the same pull
+request. A version above every release PyPI has had is used when it is higher
+than the computed one; otherwise the computed version wins. The pull request's
+notice shows the result before merge.
 
 ## Sync images and promotion
 
