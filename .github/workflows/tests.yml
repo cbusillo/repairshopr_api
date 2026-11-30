@@ -41,7 +41,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.3.2
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
 
@@ -149,7 +149,7 @@ jobs:
           python-version: ${{ env.UV_PYTHON }}
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.3.2
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
 
