@@ -1,7 +1,7 @@
 ---
 name: Publish to PyPI
 
-# PyPI's trusted publisher is bound to this file name and the `pypi` environment.
+# PyPI's trusted publisher is bound to this file name.
 "on":
   workflow_run:
     workflows:
@@ -139,7 +139,6 @@ jobs:
     needs: decide
     if: needs.decide.outputs.action == 'publish' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    environment: pypi
     permissions:
       id-token: write
 
