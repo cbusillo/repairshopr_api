@@ -46,10 +46,9 @@ jobs:
       version: ${{ steps.decision.outputs.version }}
 
     steps:
-      - name: Check out the commit
-        uses: actions/checkout@v7
+      - name: Check out the workflow commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
 
       - name: Require the tip of main
@@ -57,7 +56,8 @@ jobs:
         run: |
           set -euo pipefail
           main_tip="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" refs/heads/main | cut -f1)"
-          if [ "${PREVIEW}" = "true" ] || [ "${main_tip}" = "${RELEASE_SHA}" ]; then
+          checked_out="$(git rev-parse HEAD)"
+          if [ "${PREVIEW}" = "true" ] || { [ "${main_tip}" = "${RELEASE_SHA}" ] && [ "${checked_out}" = "${RELEASE_SHA}" ]; }; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
             echo "Superseded: main is now ${main_tip}; its run publishes." >> "$GITHUB_STEP_SUMMARY"
@@ -75,7 +75,7 @@ jobs:
 
       - name: Set up uv
         if: steps.tip.outputs.current == 'true'
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
 
@@ -128,7 +128,7 @@ jobs:
 
       - name: Upload the release
         if: steps.decision.outputs.action == 'publish' && env.PREVIEW != 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-distributions
           path: dist/
@@ -155,12 +155,12 @@ jobs:
           fi
 
       - name: Download the release
-        uses: actions/download-artifact@v8.0.2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-distributions
           path: dist/
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           skip-existing: true
