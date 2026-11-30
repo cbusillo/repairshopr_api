@@ -137,3 +137,29 @@ invoice-line and comment gaps. `refresh_related` prepares bounded comparisons
 and historical child recovery without resetting the incremental watermark;
 follow the [runbook](docs/ops/repairshopr-sync-confidence-runbook.md#bounded-historical-child-recovery)
 for scope, apply, interruption and release requirements.
+
+## Security reporting
+
+Use the repository's [security policy](https://github.com/cbusillo/repairshopr_api/security/policy) to report a vulnerability.
+
+Include the package version or sync image commit. Omit ticket and invoice
+contents.
+
+### Supported versions
+
+The API package supports only the latest release on PyPI. The sync service
+supports the current image built from `main`. Package fixes ship in a new
+PyPI release; sync service fixes ship in a new image.
+
+### Scope
+
+Relevant reports include:
+
+- API keys or database passwords showing up in logs, output, or saved
+  settings;
+- the sync service exposing customer data or writing it to the wrong
+  database;
+- unsafe handling of data the RepairShopr API sends back; and
+- dependency, package publishing, or GitHub Actions supply-chain problems.
+
+Problems in RepairShopr itself should go to RepairShopr.
