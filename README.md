@@ -99,8 +99,9 @@ suppression requirements, and worktree-safe inspection routing.
 
 ## Release (PyPI)
 
-After `Build` passes on `main`, the `Publish to PyPI` workflow builds the
-package and compares it with PyPI's latest release:
+After `Build` passes on `main`, `Publish to PyPI` uses the
+[shared release workflow](https://github.com/cbusillo/.github#python-package-releases)
+to build the package and compare it with PyPI's latest release:
 
 - Nothing users install changed: no release.
 - A public API object was removed, changed incompatibly or added, a public
