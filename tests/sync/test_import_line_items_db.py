@@ -23,8 +23,8 @@ from repairshopr_data.models import (
 )
 
 from repairshopr_api.base.model import BaseModel
-from repairshopr_api.config import settings
-from repairshopr_api.type_defs import JsonObject, JsonValue
+from repairshopr_api.config import AppSettings, settings
+from repairshopr_api.type_defs import JsonObject, JsonValue, QueryParamValue
 
 API_PREFIX = "/api/v1/"
 NON_FILTER_PARAMS = frozenset({"page", "sort", "since_updated_at"})
@@ -39,27 +39,28 @@ class FakeResponse:
     def json(self) -> JsonObject:
         return self.payload
 
-    def raise_for_status(self) -> None:
+    @staticmethod
+    def raise_for_status() -> None:
         return None
 
 
 @dataclass
 class ServedRequest:
     collection: str
-    params: dict[str, object]
+    params: dict[str, QueryParamValue]
 
 
 class FakeRepairShoprApi:
     """Serves paginated RepairShopr list endpoints from in-memory rows."""
 
-    def __init__(self, collections: dict[str, list[JsonObject]], per_page: int) -> None:
-        self.collections = collections
+    def __init__(self, collections: Mapping[str, list[JsonObject]], per_page: int) -> None:
+        self.collections = dict(collections)
         self.per_page = per_page
         self.served: list[ServedRequest] = []
         self.before_serving: Callable[[ServedRequest], None] | None = None
 
     @staticmethod
-    def _matches(row: JsonObject, params: Mapping[str, object]) -> bool:
+    def _matches(row: JsonObject, params: Mapping[str, QueryParamValue]) -> bool:
         for key, value in params.items():
             if key in NON_FILTER_PARAMS:
                 continue
@@ -70,7 +71,7 @@ class FakeRepairShoprApi:
                 return False
         return True
 
-    def respond(self, path: str, params: Mapping[str, object]) -> JsonObject:
+    def respond(self, path: str, params: Mapping[str, QueryParamValue]) -> JsonObject:
         if path == "tickets/settings":
             return {}
 
@@ -100,7 +101,7 @@ class FakeRepairShoprApi:
             _session: requests.Session,
             method: str,
             url: str,
-            params: Mapping[str, object] | None = None,
+            params: Mapping[str, QueryParamValue] | None = None,
             **_kwargs: object,
         ) -> FakeResponse:
             assert method.upper() == "GET"
@@ -118,7 +119,22 @@ def build_command(monkeypatch: pytest.MonkeyPatch) -> command_module.Command:
     return command_module.Command()
 
 
-def served_line_item_pages(api: FakeRepairShoprApi, filter_key: str) -> set[object]:
+def invoice_row(invoice_id: int) -> JsonObject:
+    return {"id": invoice_id, "number": f"INV-{invoice_id}"}
+
+
+def line_item_row(line_item_id: int, invoice_id: int, position: int) -> JsonObject:
+    return {
+        "id": line_item_id,
+        "invoice_id": invoice_id,
+        "name": f"Part {position}",
+        "price": 10.0,
+        "quantity": 1.0,
+        "position": position,
+    }
+
+
+def served_line_item_pages(api: FakeRepairShoprApi, filter_key: str) -> set[QueryParamValue]:
     return {
         request.params.get("page", 1)
         for request in api.served
@@ -146,25 +162,16 @@ def test_invoice_line_items_spanning_two_pages_are_imported(
     per_page = 100
     invoice_id = 4242
     line_item_ids = [90_000 + position for position in range(1, per_page + per_page // 2 + 1)]
-    line_items: list[JsonObject] = [
-        {
-            "id": line_item_id,
-            "invoice_id": invoice_id,
-            "name": f"Part {position}",
-            "price": 10.0,
-            "quantity": 1.0,
-            "position": position,
-        }
-        for position, line_item_id in enumerate(line_item_ids, start=1)
-    ]
+    line_items = [line_item_row(line_item_id, invoice_id, position) for position, line_item_id in enumerate(line_item_ids, start=1)]
     api = FakeRepairShoprApi(
         {
-            "invoices": [{"id": invoice_id, "number": "INV-1"}],
+            "invoices": [invoice_row(invoice_id)],
             "line_items": line_items,
         },
         per_page=per_page,
     )
     api.install(monkeypatch)
+    # noinspection PyUnresolvedReferences pycharmMonkeypatchMissesImportedInstance
     monkeypatch.setattr(settings.django, "last_updated_at", last_updated_at)
 
     cmd = build_command(monkeypatch)
@@ -183,9 +190,7 @@ def test_sync_heartbeat_advances_during_multi_page_invoice_import(
 ) -> None:
     per_page = 2
     page_count = 3
-    invoices: list[JsonObject] = [
-        {"id": invoice_id, "number": f"INV-{invoice_id}"} for invoice_id in range(1, per_page * page_count + 1)
-    ]
+    invoices = [invoice_row(invoice_id) for invoice_id in range(1, per_page * page_count + 1)]
     api = FakeRepairShoprApi({"invoices": invoices}, per_page=per_page)
     api.install(monkeypatch)
 
@@ -197,8 +202,9 @@ def test_sync_heartbeat_advances_during_multi_page_invoice_import(
         return clock[0]
 
     monkeypatch.setattr(command_module, "now", advancing_now)
+    # noinspection PyUnresolvedReferences pycharmMonkeypatchMissesImportedInstance
     monkeypatch.setattr(settings.django, "last_updated_at", None)
-    monkeypatch.setattr(settings, "save", lambda: None)
+    monkeypatch.setattr(AppSettings, "save", lambda _self: None)
 
     status_before_invoice_page: dict[object, SyncStatus] = {}
 
@@ -229,7 +235,7 @@ def test_partial_bulk_feed_does_not_hide_invoice_children(monkeypatch: pytest.Mo
     api = FakeRepairShoprApi({"invoices": [{"id": invoice_id}], "line_items": rows}, 2)
     original_respond = api.respond
 
-    def respond(path: str, params: Mapping[str, object]) -> JsonObject:
+    def respond(path: str, params: Mapping[str, QueryParamValue]) -> JsonObject:
         payload = original_respond(path, params)
         if path == "line_items" and "invoice_id_not_null" in params:
             # Real defect: a bulk feed has some rows for a parent, so the old
@@ -242,6 +248,7 @@ def test_partial_bulk_feed_does_not_hide_invoice_children(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(api, "respond", respond)
     api.install(monkeypatch)
+    # noinspection PyUnresolvedReferences pycharmMonkeypatchMissesImportedInstance
     monkeypatch.setattr(settings.django, "last_updated_at", None)
     cmd = build_command(monkeypatch)
     cmd.client.prefetch_line_items()  # Even an explicitly populated partial cache is unsafe.
@@ -267,9 +274,10 @@ def test_sample_reads_fresh_ids_and_preserves_checkpoint_on_missing_line(
 
     api.before_serving = change_child_ids
     api.install(monkeypatch)
+    # noinspection PyUnresolvedReferences pycharmMonkeypatchMissesImportedInstance
     monkeypatch.setattr(settings.django, "last_updated_at", checkpoint)
     saved = []
-    monkeypatch.setattr(settings, "save", lambda: saved.append(True))
+    monkeypatch.setattr(AppSettings, "save", lambda _self: saved.append(True))
     cmd = build_command(monkeypatch)
     cmd.model_mapping = {"Invoice": cmd.model_mapping["Invoice"]}
     with pytest.raises(command_module.CommandError):
@@ -289,6 +297,7 @@ def test_embedded_properties_reuse_the_parent_row(
 ) -> None:
     create = command_module.create_or_update_django_instance
     first = create(parent_model, {"id": 1, "properties": {field_name: "before"}})
+    assert first is not None
     property_id = first.properties_id
     create(parent_model, {"id": 1, "properties": {field_name: "after"}})
     create(parent_model, {"id": 2, "properties": {field_name: "other parent"}})
@@ -304,6 +313,7 @@ def test_invoice_payment_summary_is_retained(monkeypatch: pytest.MonkeyPatch) ->
     row = {"id": 42, "amount_paid": 15.0, "balance_due": 3.5, "is_recurring": True}
     api = FakeRepairShoprApi({"invoices": [row]}, 100)
     api.install(monkeypatch)
+    # noinspection PyUnresolvedReferences pycharmMonkeypatchMissesImportedInstance
     monkeypatch.setattr(settings.django, "last_updated_at", None)
     cmd = build_command(monkeypatch)
     cmd.handle_model(*cmd.model_mapping["Invoice"])

@@ -17,8 +17,7 @@ class FakeClient:
         self,
         model_name: str,
         params: dict[str, int | None] | None = None,
-        *,
-        use_cache: bool = True,
+        **_options: object,
     ) -> tuple[list[dict[str, object]], dict[str, int]]:
         normalized_params = dict(params or {})
         self.fetch_calls.append((model_name, normalized_params))

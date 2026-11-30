@@ -11,7 +11,6 @@ from repairshopr_api.models.user import User
 # noinspection DuplicatedCode
 @dataclass
 class LineItem(BaseModel):
-    id: int
     created_at: datetime | None = None
     updated_at: datetime | None = None
     since_updated_at: str | None = None
@@ -36,7 +35,6 @@ class LineItem(BaseModel):
 
 @dataclass
 class Estimate(BaseModel):
-    id: int
     customer_id: int | None = None
     customer_business_then_name: str | None = None
     number: str | None = None
@@ -59,8 +57,10 @@ class Estimate(BaseModel):
 
     @property
     def user(self) -> User | None:
-        users = self.rs_client.get_model(User)
-        for user in users:
+        client = self.rs_client
+        if client is None:
+            return None
+        for user in client.get_model(User):
             if user.email == self.employee:
                 return user
         return None

@@ -19,7 +19,7 @@ class EstimateLineItemInline(admin.TabularInline):  # or admin.StackedInline for
 
 class EstimateAdmin(admin.ModelAdmin):
     list_display = ("id", "customer_business_then_name", "total")
-    inlines = [EstimateLineItemInline]
+    inlines = (EstimateLineItemInline,)
 
 
 admin.site.register(Estimate, EstimateAdmin)

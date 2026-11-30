@@ -13,6 +13,8 @@ from django.db import models
 from repairshopr_data.management.commands import (
     import_from_repairshopr as command_module,
 )
+
+# noinspection PyProtectedMember testsPrivateHelpers
 from repairshopr_data.management.commands.import_from_repairshopr import (
     _coerce_datetime,
     _coerce_integer_value,
@@ -26,7 +28,8 @@ from repairshopr_data.management.commands.import_from_repairshopr import (
 
 from repairshopr_api.base.model import BaseModel
 from repairshopr_api.client import Client, ProgressCallback
-from repairshopr_api.config import settings
+from repairshopr_api.config import AppSettings, settings
+from repairshopr_api.type_defs import JsonValue
 
 
 class FakeClient:
@@ -55,8 +58,7 @@ class FakeClient:
     def fetch_from_api(
         _model_name: str,
         params: dict[str, object] | None = None,
-        *,
-        use_cache: bool = True,
+        **_options: object,
     ) -> tuple[list[dict[str, object]], dict[str, int]]:
         if params and "invoice_id" in params:
             return [], {"total_pages": 1}
@@ -340,6 +342,7 @@ def test_import_releases_consumed_responses(command: CommandFixture, monkeypatch
     monkeypatch.setattr(BaseModel, "rs_client", BaseModel.rs_client)
     client = Client(token="token", url_store_name="store")
     cmd.client = client
+    # noinspection PyUnresolvedReferences pycharmMonkeypatchMissesImportedInstance
     monkeypatch.setattr(settings.django, "last_updated_at", None)
     requests_made: list[tuple[str, dict[str, object]]] = []
     cache_sizes_before_record: list[int] = []
@@ -399,10 +402,10 @@ def test_handle_logs_timing_and_updates_last_updated_at(
 
     saved_calls = {"count": 0}
 
-    def fake_save() -> None:
+    def fake_save(_self: AppSettings) -> None:
         saved_calls["count"] += 1
 
-    monkeypatch.setattr(settings, "save", fake_save)
+    monkeypatch.setattr(AppSettings, "save", fake_save)
 
     cmd.model_mapping = {"User": cmd.model_mapping["User"]}
     caplog.set_level(logging.INFO)
@@ -989,16 +992,15 @@ def test_fetch_line_item_total_entries_and_invoice_pagination(
     command: CommandFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cmd, _ = command
+    cmd, fake_client = command
 
     call_log: list[dict[str, object] | None] = []
 
     def fake_fetch(
         _model_name: str,
         params: dict[str, object] | None = None,
-        *,
-        use_cache: bool = True,
-    ) -> tuple[list[dict[str, object]], dict[str, object] | None]:
+        **_options: object,
+    ) -> tuple[list[Mapping[str, JsonValue]], Mapping[str, JsonValue] | None]:
         call_log.append(params)
         if params == {"invoice_id_not_null": "true"}:
             return [], {"total_entries": "42"}
@@ -1010,7 +1012,7 @@ def test_fetch_line_item_total_entries_and_invoice_pagination(
             return [{"id": 3}], {"total_pages": 2}
         raise AssertionError(f"unexpected params: {params}")
 
-    monkeypatch.setattr(cmd.client, "fetch_from_api", fake_fetch)
+    monkeypatch.setattr(fake_client, "fetch_from_api", fake_fetch)
 
     assert cmd._fetch_line_item_total_entries("invoice_id_not_null") == 42
     assert cmd._fetch_line_item_total_entries("estimate_id_not_null") is None

@@ -6,6 +6,7 @@ from repairshopr_api.base.model import BaseModel
 
 @dataclass
 class Properties(BaseModel):
+    # noinspection PyTypeChecker embeddedRecordHasNoSourceId
     id: int | None = None
     type: int | None = None
     notification_billing: str | None = None
@@ -17,7 +18,6 @@ class Properties(BaseModel):
 
 @dataclass
 class Contact(BaseModel):
-    id: int
     name: str | None = None
     address1: str | None = None
     address2: str | None = None
@@ -44,7 +44,6 @@ class Contact(BaseModel):
 
 @dataclass
 class Customer(BaseModel):
-    id: int
     firstname: str | None = None
     lastname: str | None = None
     fullname: str | None = None

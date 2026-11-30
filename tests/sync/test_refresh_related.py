@@ -98,7 +98,7 @@ def test_import_error_rolls_back_parent_and_replay_recovers(api: ApiState, monke
     Invoice.objects.create(id=42)
     original_create = refresh_related.create_or_update_django_instance
 
-    def create(model: type[models.Model], row: JsonObject, extra: dict[str, models.Model]) -> models.Model:
+    def create(model: type[models.Model], row: JsonObject, extra: dict[str, models.Model]) -> models.Model | None:
         if row["id"] == 2:
             raise ValueError("write failed")
         return original_create(model, row, extra)

@@ -1,7 +1,7 @@
 import logging
 import os
 from collections import Counter, defaultdict, deque
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from http import HTTPStatus
@@ -27,6 +27,7 @@ from repairshopr_api.type_defs import (
     JsonArray,
     JsonObject,
     QueryParams,
+    QueryParamValue,
     is_json_array,
     is_json_object,
     is_query_params,
@@ -79,6 +80,15 @@ def _request_error_context(url: str, response: requests.Response) -> str:
         f"content_type={content_type} body_length={len(response_body)} "
         f"body_preview={body_preview!r}"
     )
+
+
+def _progress_stage(stage: str) -> JsonObject:
+    return {"stage": stage}
+
+
+def _total_pages(meta_data: JsonObject | None) -> int:
+    total_pages = meta_data.get("total_pages") if meta_data else None
+    return total_pages if isinstance(total_pages, int) else 0
 
 
 class Client(requests.Session):
@@ -244,8 +254,9 @@ class Client(requests.Session):
             rows = payload.get("comments")
             if not isinstance(rows, list) or not all(is_json_object(row) for row in rows):
                 raise ValueError("Missing or invalid ticket comments list.")
-            meta = payload.get("meta")
-            total_pages = meta.get("total_pages") if is_json_object(meta) else None
+            raw_meta = payload.get("meta")
+            meta = raw_meta if is_json_object(raw_meta) else None
+            total_pages = meta.get("total_pages") if meta else None
             if not isinstance(total_pages, int):
                 raise ValueError("Missing or invalid ticket comments pagination.")
             comments.extend(Comment.from_dict(row) for row in rows if is_json_object(row))
@@ -271,7 +282,7 @@ class Client(requests.Session):
                 return
         logger.info("Prefetching line items...")
 
-        invoice_line_item_map = defaultdict(list)
+        invoice_line_item_map: defaultdict[int, list[ListItem]] = defaultdict(list)
         processed_line_items = 0
 
         for line_item in self.get_model(models.LineItem, params={"invoice_id_not_null": "true"}, use_cache=False):
@@ -293,7 +304,7 @@ class Client(requests.Session):
                     0,
                     processed_line_items,
                     self.PREFETCH_PROGRESS_INTERVAL,
-                    {"stage": "normalize"},
+                    _progress_stage("normalize"),
                 )
 
         if self._progress_callback is not None:
@@ -302,7 +313,7 @@ class Client(requests.Session):
                 0,
                 processed_line_items,
                 0,
-                {"stage": "normalize_done"},
+                _progress_stage("normalize_done"),
             )
 
         for invoice_id, line_items in invoice_line_item_map.items():
@@ -314,13 +325,13 @@ class Client(requests.Session):
                 end_index = start_index + 100
                 paginated_line_items = line_items[start_index:end_index]
 
-                meta_data = {
+                meta_data: JsonObject = {
                     "page": page,
                     "per_page": 100,
                     "total_entries": total_entries,
                     "total_pages": total_pages,
                 }
-                cache_data = (paginated_line_items, meta_data)
+                cache_data: ListResult = (paginated_line_items, meta_data)
 
                 params = {"invoice_id": invoice_id}
                 if page > 1:
@@ -335,7 +346,7 @@ class Client(requests.Session):
                     0,
                     processed_line_items,
                     0,
-                    {"stage": "cache"},
+                    _progress_stage("cache"),
                 )
 
         self._has_line_item_in_cache = True
@@ -343,7 +354,7 @@ class Client(requests.Session):
     def fetch_from_api(
         self,
         model_name: str,
-        params: QueryParams | None = None,
+        params: Mapping[str, QueryParamValue] | None = None,
         *,
         use_cache: bool = True,
     ) -> ListResult:
@@ -352,8 +363,9 @@ class Client(requests.Session):
             sorted_params = tuple(sorted(params.items()))
             cache_key += f"_{hash(sorted_params)}"
 
-        if use_cache and cache_key in self._cache:
-            return self._cache[cache_key]
+        cached = self._cache.get(cache_key) if use_cache else None
+        if isinstance(cached, tuple):
+            return cached
 
         response = self.get(f"{self.base_url}/{model_name}s", params=params)
         payload = response.json()
@@ -424,24 +436,23 @@ class Client(requests.Session):
         model: type[ModelType],
         updated_at: datetime | None = None,
         num_last_pages: int | None = None,
-        params: QueryParams | None = None,
+        params: Mapping[str, QueryParamValue] | None = None,
         *,
         use_cache: bool = True,
     ) -> Generator[ModelType]:
-        if not params:
-            params = {}
+        request_params: QueryParams = dict(params) if params else {}
 
         if updated_at:
             self.updated_at = updated_at
             cutoff_parameter = "updated_after" if model is models.Estimate else "since_updated_at"
-            params[cutoff_parameter] = updated_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+            request_params[cutoff_parameter] = updated_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
         page = 1
         processed_rows = 0
         while True:
-            params["page"] = page
+            request_params["page"] = page
             model_name = snake_case(model.__name__)
-            response_data, meta_data = self.fetch_from_api(model_name, params=params, use_cache=use_cache)
+            response_data, meta_data = self.fetch_from_api(model_name, params=request_params, use_cache=use_cache)
             processed_on_page = 0
             for data in response_data:
                 if isinstance(data, dict):
@@ -469,10 +480,11 @@ class Client(requests.Session):
                     meta_data,
                 )
 
-            if not meta_data or page >= meta_data.get("total_pages", 0):
+            total_pages = _total_pages(meta_data)
+            if page >= total_pages:
                 break
-            if page == 1 and meta_data.get("total_pages", 0) > 1 and num_last_pages:
-                start_page = max(1, meta_data.get("total_pages", 0) - num_last_pages + 1)
+            if page == 1 and total_pages > 1 and num_last_pages:
+                start_page = max(1, total_pages - num_last_pages + 1)
                 page = max(page + 1, start_page)
             else:
                 page += 1
