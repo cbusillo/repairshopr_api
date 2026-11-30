@@ -36,7 +36,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read
     env:
       RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       PREVIEW: ${{ github.event_name == 'pull_request' }}
@@ -51,12 +50,13 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
 
       - name: Require the tip of main
         id: tip
         run: |
           set -euo pipefail
-          main_tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          main_tip="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" refs/heads/main | cut -f1)"
           if [ "${PREVIEW}" = "true" ] || [ "${main_tip}" = "${RELEASE_SHA}" ]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
@@ -65,11 +65,9 @@ jobs:
 
       - name: Require a passing Build for this commit
         if: steps.tip.outputs.current == 'true' && github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?head_sha=${RELEASE_SHA}&status=success" --jq '.total_count')"
+          passed="$(curl -fsS "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?head_sha=${RELEASE_SHA}&status=success" | jq '.total_count')"
           if [ "${passed}" = "0" ]; then
             echo "Build has not passed for ${RELEASE_SHA}." >&2
             exit 1
@@ -78,6 +76,8 @@ jobs:
       - name: Set up uv
         if: steps.tip.outputs.current == 'true'
         uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: false
 
       - name: Build the package as committed
         if: steps.tip.outputs.current == 'true'
@@ -141,17 +141,15 @@ jobs:
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
-      contents: read
       id-token: write
 
     steps:
       - name: Require the tip of main
         env:
-          GH_TOKEN: ${{ github.token }}
           RELEASE_SHA: ${{ needs.decide.outputs.release_sha }}
         run: |
           set -euo pipefail
-          main_tip="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq '.sha')"
+          main_tip="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" refs/heads/main | cut -f1)"
           if [ "${main_tip}" != "${RELEASE_SHA}" ]; then
             echo "main moved to ${main_tip} after ${RELEASE_SHA} was built; its run publishes." >&2
             exit 1
