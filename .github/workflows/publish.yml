@@ -138,6 +138,7 @@ jobs:
     name: Publish ${{ needs.decide.outputs.version }}
     needs: decide
     if: needs.decide.outputs.action == 'publish' && github.event_name != 'pull_request'
+    environment: pypi
     runs-on: ubuntu-latest
     permissions:
       id-token: write
