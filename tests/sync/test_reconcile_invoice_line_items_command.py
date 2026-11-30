@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +11,7 @@ from repairshopr_data.management.commands import (
 
 from repairshopr_api.base.model import BaseModel
 from repairshopr_api.client import Client
+from repairshopr_api.type_defs import QueryParamValue
 
 
 class _FilterResult:
@@ -133,7 +135,7 @@ def test_reconcile_compute_db_not_in_api_unique(
     class FakeClient:
         @staticmethod
         def fetch_from_api(
-            model_name: str, params: dict[str, object] | None = None, **_kwargs: object
+            model_name: str, params: Mapping[str, QueryParamValue] | None = None, **_kwargs: object
         ) -> tuple[list[dict[str, int]], dict[str, int]]:
             assert model_name == "line_item"
             assert params is not None

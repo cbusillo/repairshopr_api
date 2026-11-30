@@ -35,9 +35,9 @@ Evidence: [README.md](README.md#sync-coverage).
 ## Release
 
 Package releases are automatic; see [README.md — Release (PyPI)](README.md#release-pypi).
-Do not open version-bump pull requests or push release tags. When a merged
-change alters behavior without changing the public API, run the `Publish to PyPI`
-workflow by hand with the version it needs.
+Do not push release tags. Change `version` in `pyproject.toml` only to declare
+a deliberate release level, such as a major or a behavior change with no API
+change, in the pull request that needs it.
 
 Sync image builds and production promotion are separate from package releases;
 see [README.md — Sync images and promotion](README.md#sync-images-and-promotion).

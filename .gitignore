@@ -66,6 +66,5 @@ db.sqlite3-journal
 .idea/copilot/chatSessions/
 
 # Local Code workspace artifacts
-.code/
 *.override.*
 /handoff*.md

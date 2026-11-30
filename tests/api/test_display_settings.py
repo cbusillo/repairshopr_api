@@ -5,6 +5,7 @@ import runpy
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from secrets import compare_digest
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -63,7 +64,7 @@ def test_import_preserves_callable_contract_without_printing(
     assert [entry["section"] for entry in result] == ["Repairshopr", "Django"]
     assert result[0]["fields"] is synthetic_settings.repairshopr.__dict__
     assert result[1]["fields"] is synthetic_settings.django.__dict__
-    assert result[0]["fields"]["token"] == synthetic_settings.repairshopr.token
+    assert compare_digest(result[0]["fields"]["token"], "synthetic-api-token")
 
 
 def test_additional_fields_are_redacted(synthetic_settings: SimpleNamespace, capsys: pytest.CaptureFixture[str]) -> None:

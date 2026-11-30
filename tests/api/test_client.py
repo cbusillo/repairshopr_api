@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+import logging
+from collections.abc import Iterator, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
+from secrets import compare_digest
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Self
 from unittest.mock import Mock
 
 import pytest
@@ -14,27 +16,28 @@ import requests
 from requests.adapters import HTTPAdapter
 from tenacity import stop_after_attempt, wait_none
 
+from repairshopr_api import client as client_module
 from repairshopr_api.base.model import BaseModel
+
+# noinspection PyProtectedMember testsPrivateHelpers
 from repairshopr_api.client import (
     MAX_ERROR_BODY_PREVIEW_CHARS,
     Client,
     _preview_response_body,
     _request_error_context,
 )
-from repairshopr_api.type_defs import JsonObject, JsonValue, is_json_object
+from repairshopr_api.type_defs import JsonObject, JsonValue, QueryParams, is_json_object
 
 
 @dataclass
 class DummyModel(BaseModel):
-    id: int
-
     @classmethod
-    def from_dict(cls, data: dict[str, JsonValue]) -> "DummyModel":
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> Self:
         raw_id = data.get("id")
         return cls(id=raw_id if isinstance(raw_id, int) else 0)
 
     @classmethod
-    def from_list(cls, data: list[JsonValue]) -> "DummyModel":
+    def from_list(cls, data: list[JsonValue]) -> Self:
         raw_id = data[0] if data else 0
         return cls(id=raw_id if isinstance(raw_id, int) else 0)
 
@@ -61,6 +64,16 @@ def test_get_model_paginates_and_formats_since_updated_at() -> None:
 
     assert [record.id for record in records] == [1, 2, 3]
     assert calls[0]["since_updated_at"] == "2026-02-08T10:11:12.123456Z"
+
+
+def test_get_model_leaves_shared_caller_params_unchanged() -> None:
+    client = _make_client()
+    client.fetch_from_api = lambda *_args, **_kwargs: ([], {"total_pages": 1})  # type: ignore[method-assign]
+    shared_params: QueryParams = {"sort": "updated_at ASC"}
+
+    list(client.get_model(DummyModel, updated_at=datetime(2026, 2, 8, tzinfo=UTC), params=shared_params))
+
+    assert shared_params == {"sort": "updated_at ASC"}
 
 
 def test_get_model_num_last_pages_requests_last_window() -> None:
@@ -195,7 +208,7 @@ def test_prefetch_line_items_emits_progress_stages() -> None:
     ]
     client.get_model = lambda *_args, **_kwargs: iter(line_items)  # type: ignore[method-assign]
 
-    progress_stages: list[str | None] = []
+    progress_stages: list[JsonValue] = []
 
     def progress_callback(
         _model_name: str,
@@ -215,7 +228,8 @@ def test_prefetch_line_items_emits_progress_stages() -> None:
 
 def test_clear_cache_resets_memory_cache() -> None:
     client = _make_client()
-    client._cache["k"] = {"value": "v"}
+    cached_payload: JsonObject = {"value": "v"}
+    client._cache["k"] = cached_payload
     client._has_line_item_in_cache = True
 
     client.clear_cache()
@@ -253,9 +267,9 @@ def test_wait_for_rate_limit_sleeps_at_the_limit(
     assert len(client._request_timestamps) >= 1
 
 
-def test_time_api_call_tracks_counter(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_time_api_call_tracks_counter(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     client = _make_client()
-    monkeypatch.setattr("repairshopr_api.client.logger.isEnabledFor", lambda _level: True)
+    caplog.set_level(logging.INFO, logger=client_module.__name__)
     monkeypatch.setattr(client, "display_api_call_stats", lambda: None)
 
     with client.time_api_call(f"{client.base_url}/tickets"):
@@ -321,7 +335,7 @@ def test_fetch_ticket_settings_authenticates_with_session_header(
     assert client.fetch_ticket_settings() == {"a": 1}
 
     [request] = sent
-    assert request.headers["Authorization"] == client.token
+    assert compare_digest(request.headers["Authorization"], client.token)
     assert client.token not in str(request.url)
 
 
@@ -452,8 +466,7 @@ def test_client_init_raises_when_credentials_missing(
 ) -> None:
     monkeypatch.setenv("REPAIRSHOPR_URL_STORE_NAME", "")
     monkeypatch.setenv("REPAIRSHOPR_TOKEN", "")
-    monkeypatch.setattr("repairshopr_api.client.settings.repairshopr.url_store_name", "")
-    monkeypatch.setattr("repairshopr_api.client.settings.repairshopr.token", "")
+    monkeypatch.setattr(client_module, "settings", SimpleNamespace(repairshopr=SimpleNamespace(url_store_name="", token="")))
 
     with pytest.raises(ValueError, match="must be provided"):
         Client()
@@ -487,7 +500,8 @@ def test_fetch_from_api_rejects_invalid_row_item_payload() -> None:
 
 def test_fetch_from_api_by_id_rejects_bad_cached_and_empty_payloads() -> None:
     client = _make_client()
-    client._cache["dummymodel_1"] = ([], {"total_pages": 1})
+    list_meta: JsonObject = {"total_pages": 1}
+    client._cache["dummymodel_1"] = ([], list_meta)
 
     with pytest.raises(TypeError, match="Unexpected cache payload type"):
         client.fetch_from_api_by_id(DummyModel, 1)
@@ -509,12 +523,16 @@ def test_get_model_handles_row_arrays_and_progress_callback() -> None:
 
     class ListModel(BaseModel):
         @classmethod
-        def from_dict(cls, data: dict[str, JsonValue]) -> "ListModel":
-            return cls(id=int(data["id"]))
+        def from_dict(cls, data: Mapping[str, JsonValue]) -> Self:
+            raw_id = data["id"]
+            assert isinstance(raw_id, int)
+            return cls(id=raw_id)
 
         @classmethod
-        def from_list(cls, data: list[JsonValue]) -> list[BaseModel]:
-            return [cls(id=int(data[0])), cls(id=int(data[0]) + 100)]
+        def from_list(cls, data: list[JsonValue]) -> list[Self]:
+            raw_id = data[0]
+            assert isinstance(raw_id, int)
+            return [cls(id=raw_id), cls(id=raw_id + 100)]
 
     client.fetch_from_api = lambda *_args, **_kwargs: (  # type: ignore[method-assign]
         [[1]],

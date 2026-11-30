@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from types import UnionType
-from typing import TYPE_CHECKING, TypeVar, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Self, TypeVar, Union, get_args, get_origin
 
 from repairshopr_api.type_defs import JsonValue, is_json_object
 from repairshopr_api.utils import parse_datetime
@@ -18,7 +18,7 @@ ModelType = TypeVar("ModelType", bound="BaseModel")
 
 @dataclass
 class BaseModel(ABC):
-    id: int | None
+    id: int
 
     rs_client: "Client | None" = field(default=None, init=False, repr=False)  # Add a reference to the Client instance
 
@@ -27,11 +27,11 @@ class BaseModel(ABC):
         cls.rs_client = client
 
     @classmethod
-    def from_dict(cls: type[ModelType], data: Mapping[str, JsonValue]) -> ModelType:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> Self:
         raw_id = data.get("id", 0)
         instance_id = raw_id if isinstance(raw_id, int) else 0
         instance = cls(id=instance_id)
-        cleaned_data: dict[str, JsonValue] = {cls.clean_key(key): value for key, value in data.items() if value is not None}
+        cleaned_data = {cls.clean_key(key): value for key, value in data.items() if value is not None}
 
         for current_field in fields(cls):
             if not current_field.init:
@@ -61,7 +61,7 @@ class BaseModel(ABC):
         return instance
 
     @classmethod
-    def from_list(cls: type[ModelType], data: list[JsonValue]) -> ModelType | list[ModelType]:
+    def from_list(cls, data: list[JsonValue]) -> Self | list[Self]:
         raise NotImplementedError("This method should be implemented in the subclass that expects a list.")
 
     @staticmethod
