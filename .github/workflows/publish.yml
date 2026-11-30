@@ -30,7 +30,7 @@ jobs:
   decide:
     permissions:
       contents: read
-    uses: cbusillo/.github/.github/workflows/pypi-release.yml@2814556415684458467c37a2ddefd63cc52f6a66
+    uses: cbusillo/.github/.github/workflows/pypi-release.yml@b61684fe693aecea31089e7262b9cec51988c4f7
     with:
       package-name: repairshopr-api
       check-workflow: build.yml

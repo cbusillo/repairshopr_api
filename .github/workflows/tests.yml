@@ -14,9 +14,9 @@ permissions:
 
 jobs:
   launchplane-config-authority:
-    uses: cbusillo/launchplane/.github/workflows/reusable-product-repo-config-authority.yml@17a849504bf81774a8ae171ef10afdec2a167727
+    uses: cbusillo/launchplane/.github/workflows/reusable-product-repo-config-authority.yml@cf24abc127838267cd8d015221b6d5628ac75a3c
     with:
-      launchplane-revision: 17a849504bf81774a8ae171ef10afdec2a167727
+      launchplane-revision: cf24abc127838267cd8d015221b6d5628ac75a3c
       python-version: "3.14"
 
   python-tests:
