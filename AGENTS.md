@@ -34,8 +34,10 @@ Evidence: [README.md](README.md#sync-coverage).
 
 ## Release
 
-Follow [README.md — Release (PyPI)](README.md#release-pypi) for the tag-driven
-package release procedure.
+Package releases are automatic; see [README.md — Release (PyPI)](README.md#release-pypi).
+Do not open version-bump pull requests or push release tags. When a merged
+change alters behavior without changing the public API, run the `Publish to PyPI`
+workflow by hand with the version it needs.
 
 Sync image builds and production promotion are separate from package releases;
 see [README.md — Sync images and promotion](README.md#sync-images-and-promotion).

@@ -32,6 +32,7 @@ dev = [
     "django>=6.1.2",
     "django-stubs[compatible-mypy]>=6.1.2",
     "freezegun>=1.5.1",
+    "griffe>=2.4.1",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
     "pytest-django>=4.14.0",
