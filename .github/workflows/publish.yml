@@ -42,6 +42,7 @@ jobs:
       PREVIEW: ${{ github.event_name == 'pull_request' }}
       UV_PYTHON: "3.14"
     outputs:
+      release_sha: ${{ env.RELEASE_SHA }}
       action: ${{ steps.decision.outputs.action }}
       version: ${{ steps.decision.outputs.version }}
 
@@ -140,9 +141,22 @@ jobs:
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
+      contents: read
       id-token: write
 
     steps:
+      - name: Require the tip of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.decide.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          main_tip="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq '.sha')"
+          if [ "${main_tip}" != "${RELEASE_SHA}" ]; then
+            echo "main moved to ${main_tip} after ${RELEASE_SHA} was built; its run publishes." >&2
+            exit 1
+          fi
+
       - name: Download the release
         uses: actions/download-artifact@v8.0.2
         with:

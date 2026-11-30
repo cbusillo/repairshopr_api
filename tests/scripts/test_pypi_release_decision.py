@@ -92,8 +92,21 @@ def test_public_api_change_releases_a_minor_on_zero_versions(module_source: str)
     assert decide_against_published(build_wheel(module_source=module_source)).version == "0.5.0"
 
 
-def test_raised_python_floor_releases_a_minor_on_zero_versions() -> None:
-    assert decide_against_published(build_wheel(requires_python=">=3.15")).version == "0.5.0"
+@pytest.mark.parametrize("requires_python", [">=3.15", "==3.15.*"])
+def test_raised_python_floor_releases_a_minor_on_zero_versions(requires_python: str) -> None:
+    assert decide_against_published(build_wheel(requires_python=requires_python)).version == "0.5.0"
+
+
+def test_re_export_under_all_releases_a_minor() -> None:
+    local = build_wheel(module_source=PUBLISHED_SOURCE + "from json import loads\n__all__ = ['fetch', 'loads']\n")
+
+    assert decide_against_published(local).version == "0.5.0"
+
+
+def test_helper_left_out_of_all_releases_a_patch() -> None:
+    local = build_wheel(module_source=PUBLISHED_SOURCE + "__all__ = ['fetch']\ndef helper() -> None:\n    pass\n")
+
+    assert decide_against_published(local).version == "0.4.7"
 
 
 def test_breaking_change_after_one_point_zero_releases_a_major() -> None:
@@ -106,10 +119,9 @@ def test_next_version_skips_a_yanked_higher_version() -> None:
     assert decide_against_published(build_wheel(extra_requirement="pytz>=2027.1"), state).version == "0.4.8"
 
 
-def test_unchanged_release_missing_sdist_republishes_same_version() -> None:
-    decision = decide_against_published(build_wheel(), pypi_state(has_sdist=False))
-
-    assert (decision.action, decision.version) == ("publish", "0.4.6")
+def test_incomplete_latest_release_stops_instead_of_guessing() -> None:
+    with pytest.raises(SystemExit):
+        decide_against_published(build_wheel(), pypi_state(has_sdist=False))
 
 
 def test_requested_version_must_be_above_every_published_version() -> None:

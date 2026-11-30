@@ -20,6 +20,7 @@ from packaging.version import Version
 PYPI_TIMEOUT_SECONDS = 30
 DIST_INFO_SUFFIX = ".dist-info/"
 PUBLIC_DUNDER_MEMBERS = {"__init__", "__call__"}
+PYTHON_3_MINOR_PROBES = [Version(f"3.{minor}") for minor in range(100)]
 
 
 class Level(StrEnum):
@@ -168,36 +169,24 @@ def _added_public_api(published: griffe.Object, local: griffe.Object) -> list[st
 
 def _public_objects(obj: griffe.Object) -> Iterator[tuple[str, griffe.Object]]:
     for member in obj.members.values():
-        if member.is_alias or not _is_public_name(member.name):
+        if not (member.is_public or member.name in PUBLIC_DUNDER_MEMBERS):
             continue
         yield member.path, member
-        if member.is_module or member.is_class:
+        if not member.is_alias and (member.is_module or member.is_class):
             yield from _public_objects(member)
 
 
-def _is_public_name(name: str) -> bool:
-    return not name.startswith("_") or name in PUBLIC_DUNDER_MEMBERS
-
-
 def _has_new_parameters(published: griffe.Object, local: griffe.Object) -> bool:
-    if not (published.is_function and local.is_function):
+    if published.is_alias or local.is_alias or not (published.is_function and local.is_function):
         return False
     published_names = {parameter.name for parameter in published.parameters}
     return any(parameter.name not in published_names for parameter in local.parameters)
 
 
 def _raises_python_floor(published_wheel: bytes, local_wheel: bytes) -> bool:
-    published_floor = _python_floor(published_wheel)
-    local_requirement = _requires_python(local_wheel)
-    if published_floor is None or not local_requirement:
-        return False
-    return published_floor not in SpecifierSet(local_requirement)
-
-
-def _python_floor(wheel: bytes) -> Version | None:
-    requirement = _requires_python(wheel)
-    floors = [Version(spec.version) for spec in SpecifierSet(requirement) if spec.operator in (">=", ">", "~=")]
-    return max(floors) if floors else None
+    published = SpecifierSet(_requires_python(published_wheel))
+    local = SpecifierSet(_requires_python(local_wheel))
+    return any(probe in published and probe not in local for probe in PYTHON_3_MINOR_PROBES)
 
 
 def _requires_python(wheel: bytes) -> str:
@@ -225,15 +214,12 @@ def decide(
 ) -> Decision:
     if requested_version:
         return _decide_requested(state, Version(requested_version))
-    if published_wheel is None:
-        version = next_version(state.every_version, Level.PATCH)
-        return Decision("publish", str(version), f"{state.latest} has no wheel on PyPI to compare with")
-    if wheel_signature(local_wheel) != wheel_signature(published_wheel):
-        level, reason = release_level(published_wheel, local_wheel)
-        return Decision("publish", str(next_version(state.every_version, level)), reason)
-    if not state.latest_has_sdist:
-        return Decision("publish", str(state.latest), f"{state.latest} is missing its sdist on PyPI")
-    return Decision("none", str(state.latest), f"installed contents match {state.latest}")
+    if published_wheel is None or not state.latest_has_sdist:
+        raise SystemExit(f"PyPI's {state.latest} is missing its wheel or sdist; upload the missing file by hand first.")
+    if wheel_signature(local_wheel) == wheel_signature(published_wheel):
+        return Decision("none", str(state.latest), f"installed contents match {state.latest}")
+    level, reason = release_level(published_wheel, local_wheel)
+    return Decision("publish", str(next_version(state.every_version, level)), reason)
 
 
 def _decide_requested(state: PypiState, requested: Version) -> Decision:
@@ -246,7 +232,8 @@ def _decide_requested(state: PypiState, requested: Version) -> Decision:
 def main() -> None:
     arguments = _parse_arguments()
     state = read_pypi_state(arguments.package)
-    published_wheel = download_wheel(state.latest_wheel_url) if state.latest_has_wheel else None
+    needs_comparison = state.latest_has_wheel and not arguments.requested_version
+    published_wheel = download_wheel(state.latest_wheel_url) if needs_comparison else None
     decision = decide(state, arguments.wheel.read_bytes(), published_wheel, arguments.requested_version)
     print(f"action={decision.action}")
     print(f"version={decision.version}")
